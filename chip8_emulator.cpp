@@ -208,16 +208,16 @@ void Chip8::OP_8XY4(){
     uint8_t VX = (opcode & 0x0F00u) >> 8u; 
     uint8_t VY = (opcode & 0x00F0u) >> 4u;
 
-    uint16_t VF = registers[VX] + registers[VY]; 
+    uint16_t sum = registers[VX] + registers[VY]; 
 
-    if(VF > 255U){
+    if(sum > 255U){
         registers[0xF] = 1; 
     }else{
         registers[0xF] = 0;
     }
 
     //Only lowest 8 bits are kept and stored in VX hence the & 0xFFu
-    registers[VX] = VF & 0xFFu; 
+    registers[VX] = sum & 0xFFu; 
 } 
 
 void Chip8::OP_8XY5(){
@@ -233,81 +233,241 @@ void Chip8::OP_8XY5(){
     registers[VX] -= registers[VY];
 }
 
-
+//Shifts VX to the right by 1, then stores the least significant bit of VX prior to the shift into VF.
 void Chip8::OP_8XY6(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u; 
+    
+    registers[0xF] = (registers[VX] & 0x1u);
 
+    registers[VX] >>= 1; 
 }
 
+//Sets VX to VY minus VX. VF is set to 0 when there's an underflow, and 1 when there is not. (i.e. VF set to 1 if VY >= VX).
 void Chip8::OP_8XY7(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u; 
+    uint8_t VY = (opcode & 0x00F0u) >> 4u;
 
+    
+    if(registers[VX] < registers[VY]){
+        registers[0xF] = 1; 
+    }else{
+        registers[0x1] = 0;
+    }
+    
+    registers[VX] = registers[VY] - registers[VX]; 
 }
 
+//Shifts VX to the left by 1, then sets VF to 1 if the most significant bit of VX prior to that shift was set, or to 0 if it was unset.
 void Chip8::OP_8XYE(){
-
+    uint8_t VX = (opcode & 0x0F00u) >> 8u; 
+    
+    // REMEMBER, the register is 8 BITS LONG! THEREFOR, THE MOST SIGNIFICANT BIT IS 10000000 OR 0X80 and then move 10000000 down by 7 -> 00000001, 
+    // So we end up getting an end result of 0, if the most significan bit was not set, and 1 if it was set!
+    registers[0xF] = (registers[VX] & 0x80u) >> 7u; 
+    registers[VX] <<= 1; 
 }
 
-
+//Skips the next instruction if VX does not equal VY. (Usually the next instruction is a jump to skip a code block).
 void Chip8::OP_9XYO(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u; 
+    uint8_t VY = (opcode & 0x00F0u) >> 4u;
 
+    if(registers[VX] != registers[VY]){
+        PC += 2; 
+    }
 }
 
+//Sets I to the address NNN.
 void Chip8::OP_ANNN(){
-
+    uint16_t address = opcode & 0x0FFFu;
+    
+    index = address; 
 }
 
+//Jumps to the address NNN plus V0.
 void Chip8::OP_BNNN(){
+    uint16_t address = opcode & 0x0FFFu;
+
+    PC = address + registers[0]; 
 
 }
 
+//Sets VX to the result of a bitwise and operation on a random number (Typically: 0 to 255) and NN.
 void Chip8::OP_CXNN(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u; 
+    uint8_t byte = opcode & 0x00FFu; //8 bit constant NN
+
+    registers[VX] = randByte(randGen) & byte; 
 
 }
 
-
+//Draws a sprite at coordinate (VX, VY) that has a width of 8 pixels and a height of N pixels. 
 void Chip8::OP_DXYN(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u; 
+    uint8_t VY = (opcode & 0x00F0u) >> 4u;
+    uint8_t height = opcode * 0x000Fu; 
+
+    uint8_t yPos = registers[VY] % VIDEO_HEIGHT; 
+    uint8_t xPos = registers[VX] %  VIDEO_WIDTH; 
+
+    registers[0xF] = 0; 
+
+    for(unsigned int row = 0; row < height; ++row){
+
+        // defining a single sprite. (one sprite is 8 pixels wide)
+        uint8_t spriteByte = memory[index + row]; 
+
+        for(unsigned int cols = 0; cols < 8; ++cols){
+            uint8_t spritePixel = spriteByte & (0x80u >> cols);
+            uint32_t* screenPixel = &videoDisplay[(yPos + row) + VIDEO_WIDTH + (xPos + cols)]; 
+
+            if(spritePixel){
+
+                if(*screenPixel == 0xFFFFFFFF){
+                    registers[0xF] = 1;
+                }
+                *screenPixel ^= 0xFFFFFFFF; 
+            }
+        }
+    }
 
 }
 
+//Skips the next instruction if the key stored in VX(only consider the lowest nibble) is pressed (usually the next instruction is a jump to skip a code block).
 void Chip8::OP_EX9E(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u; 
+    uint8_t key = registers[VX];
+    
+    if(keyboad[key]){
+        PC +=2; 
+    }
 
 }
 
+//Skips the next instruction if the key stored in VX(only consider the lowest nibble) is not pressed (usually the next instruction is a jump to skip a code block).
 void Chip8::OP_EXA1(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u; 
+    uint8_t key = registers[VX];
+    
+    if(!keyboad[key]){
+        PC +=2; 
+    }
 
 }
 
+//Set Vx = delay timer value.
 void Chip8::OP_FX07(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u;
+    
+    registers[VX] = delayTimer; 
 
 }
 
+//Wait for a key press, store the value of the key in Vx.
 void Chip8::OP_FX0A(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u;
+
+    if(keyboad[0]){
+        registers[VX] = 0; 
+
+    }else if(keyboad[1]){
+        registers[VX] = 1; 
+    }else if(keyboad[2]){
+        registers[VX] = 2; 
+
+    }else if(keyboad[3]){
+        registers[VX] = 3; 
+
+    }else if(keyboad[4]){
+        registers[VX] = 4; 
+
+    }else if(keyboad[5]){
+        registers[VX] = 5; 
+
+    }else if(keyboad[6]){
+        registers[VX] = 6; 
+
+    }else if(keyboad[7]){
+        registers[VX] = 7; 
+
+    }else if(keyboad[8]){
+        registers[VX] = 8; 
+
+    }else if(keyboad[9]){
+        registers[VX] = 9; 
+
+    }else if(keyboad[10]){
+        registers[VX] = 10; 
+
+    }else if(keyboad[11]){
+        registers[VX] = 11; 
+
+    }else if(keyboad[12]){
+        registers[VX] = 12; 
+
+    }else if(keyboad[13]){
+        registers[VX] = 13; 
+
+    }else if(keyboad[14]){
+        registers[VX] = 14; 
+
+    }else if(keyboad[15]){
+        registers[VX] = 15; 
+
+    }else{
+        PC -= 2;
+    }
 
 }
 
 void Chip8::OP_FX15(){
-
+    uint8_t VX = (opcode & 0x0F00u) >> 8u;
+    delayTimer = registers[VX];
 }
 
 void Chip8::OP_FX18(){
-
+    uint8_t VX = (opcode & 0x0F00u) >> 8u;
+    soundTimer = registers[VX]; 
 }
 
 void Chip8::OP_FX1E(){
-
+    uint8_t VX = (opcode & 0x0F00u) >> 8u;
+    index += registers[VX]; 
 }
 
 void Chip8::OP_FX29(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u;
+    uint8_t digit = registers[VX];
 
+    index = FONT_START_ADDRESS + (5*digit); 
 }
 
 void Chip8::OP_FX33(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u;
+    uint8_t value = registers[VX]; 
 
+    memory[index + 2] = value % 10;
+    value /= 10; 
+
+    memory[index + 1] = value % 10; 
+    value /= 10; 
+
+    memory[index] = value%10; 
 }
 
 void Chip8::OP_FX55(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u;
+
+    for(uint8_t i = 0; i <= VX ; ++i){
+        memory[index + 1] = registers[i];
+    }
 
 }
 
 void Chip8::OP_FX65(){
+    uint8_t VX = (opcode & 0x0F00u) >> 8u;
 
+    for(uint8_t i = 0; i <= VX; ++i){
+        registers[i] = memory[index+i]; 
+    }
 }
